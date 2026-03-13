@@ -21,6 +21,7 @@ def parameter_used():
     print("   -o     <STRING>         prefix of output file")
     print("   -p     <INT>            number of threaded, default is 1")
     print("   -c     <INT>            minimal coverage threshold to determine HPV present, default is 150 bp.")
+    print("   -q/--minmapq=<INT>      minimum mapping quality for samtools depth (default: 0)")
     print("   -d/--dedup              invoke 'samtools markdup internally.")
     print("   -s/--samtools=<STRING>  a path to the samtools executable (default: samtools)")
     print("   -b/--bowtie2=<STRING>   a path to the bowtie2 executable  (default: bowtie2)")
@@ -30,7 +31,7 @@ def parameter_used():
     print("")
     
 try:
-    opts, args = getopt.getopt( sys.argv[1:], "U:1:2:m:o:p:c:s:b:e:dhv", ["help", "version", "dedup", "samtools=", "bowtie2=", "bedtools="] )
+    opts, args = getopt.getopt( sys.argv[1:], "U:1:2:m:o:p:c:s:b:e:q:dhv", ["help", "version", "dedup", "samtools=", "bowtie2=", "bedtools=", "minmapq="] )
 except getopt.GetoptError:
     print("miss parameters")
     parameter_used()
@@ -45,6 +46,7 @@ stexe =  "samtools"
 btexe =  "bowtie2"
 bedexe = "bedtools"
 use_dedup = False
+min_mapq = "0"
 
 ## retrieve settings
 for opt, val in opts:
@@ -77,6 +79,8 @@ for opt, val in opts:
             bedexe = str(val)
         if opt in ( "-d", "--dedup"):
             use_dedup = True
+        if opt in ( "-q", "--minmapq"):
+            min_mapq = str(val)
 
 try: 
     R1_pair, R2_pair, outprefix, database_type
@@ -115,6 +119,7 @@ print ("bedtools path: "+bedexe)
 print ("nthreades: "+nthreades)
 print ("min_cov: "+min_cov)
 print ("use_dedup: "+str(use_dedup))
+print ("min_mapq: "+min_mapq)
 
 
 database_2=HPViewer_path+'database/homology-mask/HPV_homology_mask'
@@ -166,7 +171,7 @@ else:
 
 
 #samtools to select potential present HPV which at least is covered for 150 bp (min_cov)
-def run_samtools (outprefix,min_cov):
+def run_samtools (outprefix,min_cov,min_mapq):
     
     try:
         subprocess.check_output(stexe+" view -? ",shell=True)
@@ -175,24 +180,24 @@ def run_samtools (outprefix,min_cov):
 
     if use_dedup == True:
         if sequence_type == 'paired':
-            samtools_arg=[stexe+' view -bS '+outprefix+'.sam | '+stexe+' collate -O - | '+stexe+' fixmate -m - - | '+stexe+' sort | '+stexe+' markdup -f '+outprefix+'.markdup.txt - '+outprefix+'.bam',\
+            samtools_arg=[stexe+' view -bS --min-MQ '+min_mapq+' '+outprefix+'.sam | '+stexe+' collate -O - | '+stexe+' fixmate -m - - | '+stexe+' sort | '+stexe+' markdup -f '+outprefix+'.markdup.txt - '+outprefix+'.bam',\
                           stexe+' index '+outprefix+'.bam', \
                           stexe+' depth '+outprefix+'.bam'+ " | cut -f1 | uniq -c | rev| cut -d ' ' -f 1,2  | rev | awk '{if ($1 > "+min_cov+") {print $2}}'  > " +outprefix+'_L1_id.txt', \
-                          stexe+' view '+outprefix+'.bam'+" | cut -f3 |uniq -c | rev | cut -d ' ' -f 1,2   |  rev | grep   -Ff "+outprefix+"_L1_id.txt  >" +outprefix+'_summary_L1.txt']
+                          stexe+' view --min-MQ '+min_mapq+' '+outprefix+'.bam'+" | cut -f3 |uniq -c | rev | cut -d ' ' -f 1,2   |  rev | grep   -Ff "+outprefix+"_L1_id.txt  >" +outprefix+'_summary_L1.txt']
         else:
-            samtools_arg=[stexe+' view -bS '+outprefix+'.sam | '+stexe+' sort | '+stexe+' markdup -f '+outprefix+'.markdup.txt - '+outprefix+'.bam',\
+            samtools_arg=[stexe+' view -bS --min-MQ '+min_mapq+' '+outprefix+'.sam | '+stexe+' sort | '+stexe+' markdup -f '+outprefix+'.markdup.txt - '+outprefix+'.bam',\
                           stexe+' index '+outprefix+'.bam', \
                           stexe+' depth '+outprefix+'.bam'+ " | cut -f1 | uniq -c | rev| cut -d ' ' -f 1,2  | rev | awk '{if ($1 > "+min_cov+") {print $2}}'  > "+outprefix+'_L1_id.txt', \
-                          stexe+' view '+outprefix+'.bam'+" | cut -f3 |uniq -c | rev | cut -d ' ' -f 1,2   |  rev | grep   -Ff "+outprefix+"_L1_id.txt  >"+outprefix+'_summary_L1.txt']
+                          stexe+' view --min-MQ '+min_mapq+' '+outprefix+'.bam'+" | cut -f3 |uniq -c | rev | cut -d ' ' -f 1,2   |  rev | grep   -Ff "+outprefix+"_L1_id.txt  >"+outprefix+'_summary_L1.txt']
     else:
-        samtools_arg=[stexe+' view -bS '+outprefix+'.sam'+' | '+stexe+' sort  -o '+outprefix+'.bam',\
+        samtools_arg=[stexe+' view -bS --min-MQ '+min_mapq+' '+outprefix+'.sam'+' | '+stexe+' sort  -o '+outprefix+'.bam',\
                       stexe+' depth '+outprefix+'.bam'+ " | cut -f1 | uniq -c | rev| cut -d ' ' -f 1,2  | rev | awk '{if ($1 > "+min_cov+") {print $2}}'  > " +outprefix+'_L1_id.txt', \
-                      stexe+' view '+outprefix+'.bam'+" | cut -f3 |uniq -c | rev | cut -d ' ' -f 1,2   |  rev | grep   -Ff "+outprefix+"_L1_id.txt  >"+outprefix+'_summary_L1.txt']
+                      stexe+' view --min-MQ '+min_mapq+' '+outprefix+'.bam'+" | cut -f3 |uniq -c | rev | cut -d ' ' -f 1,2   |  rev | grep   -Ff "+outprefix+"_L1_id.txt  >"+outprefix+'_summary_L1.txt']
     
     for command in samtools_arg:
         call(command,shell=True)
 
-run_samtools(outprefix,min_cov)
+run_samtools(outprefix,min_cov,min_mapq)
 
 
 
@@ -300,7 +305,7 @@ summary_1(summary_1_input)
 
 
 
-def hybrid_database (outprefix,min_cov):
+def hybrid_database (outprefix,min_cov,min_mapq):
     with open (outprefix+'_summary_L2.txt') as hf:
         suspect=0
         for line_hf in hf:
@@ -320,13 +325,13 @@ def hybrid_database (outprefix,min_cov):
      
         if use_dedup == True:
             if sequence_type == 'paired':
-                hybrid_samtools=[stexe+' view -bS '+outprefix+'_hybrid.sam | '+stexe+' collate -O - | '+stexe+' fixmate -m - - | '+stexe+' sort | '+stexe+' markdup -f '+outprefix+'.markdup_hyrid.txt - '+outprefix+'_hybrid.bam', \
+                hybrid_samtools=[stexe+' view -bS --min-MQ '+min_mapq+' '+outprefix+'_hybrid.sam | '+stexe+' collate -O - | '+stexe+' fixmate -m - - | '+stexe+' sort | '+stexe+' markdup -f '+outprefix+'.markdup_hyrid.txt - '+outprefix+'_hybrid.bam', \
                                  stexe+" depth "+outprefix+"_hybrid.bam | cut -f1 | uniq -c | rev| cut -d ' ' -f 1,2  | rev | awk -F ' '  '{if ($1 > "+min_cov+") {print $2}}' > "  + outprefix+"_hybrid_summary_L3.txt"]
             else:
-                hybrid_samtools=[stexe+' view -bS '+outprefix+'_hybrid.sam | '+stexe+' sort | '+stexe+' markdup -f '+outprefix+'.markdup_hyrid.txt - '+outprefix+'_hybrid.bam', \
+                hybrid_samtools=[stexe+' view -bS --min-MQ '+min_mapq+' '+outprefix+'_hybrid.sam | '+stexe+' sort | '+stexe+' markdup -f '+outprefix+'.markdup_hyrid.txt - '+outprefix+'_hybrid.bam', \
                                  stexe+" depth "+outprefix+"_hybrid.bam | cut -f1 | uniq -c | rev| cut -d ' ' -f 1,2  | rev | awk -F ' '  '{if ($1 > "+min_cov+") {print $2}}' > "  + outprefix+"_hybrid_summary_L3.txt"]
         else:
-            hybrid_samtools=[stexe+' view -bS '+outprefix+'_hybrid.sam | '+stexe+' sort  -o '+outprefix+'_hybrid.bam ',\
+            hybrid_samtools=[stexe+' view -bS --min-MQ '+min_mapq+' '+outprefix+'_hybrid.sam | '+stexe+' sort  -o '+outprefix+'_hybrid.bam ',\
                              stexe+" depth "+outprefix+"_hybrid.bam | cut -f1 | uniq -c | rev| cut -d ' ' -f 1,2  | rev | awk -F ' '  '{if ($1 > "+min_cov+") {print $2}}' > "  + outprefix+"_hybrid_summary_L3.txt"]
 
         for command in hybrid_samtools:
@@ -336,9 +341,9 @@ def hybrid_database (outprefix,min_cov):
         summary_2(summary_2_input)
 
                           
-def quant_HPV(outprefix,min_cov):
+def quant_HPV(outprefix,min_cov,min_mapq):
     if database_type=="hybrid-mask":
-      hybrid_database (outprefix,min_cov)
+      hybrid_database (outprefix,min_cov,min_mapq)
       f1=open(outprefix+'_final_summary_L4.txt') 
       f2=open(outprefix+'_summary_L1.txt')
       f3=open(HPV_length)
@@ -372,7 +377,7 @@ def quant_HPV(outprefix,min_cov):
     g.close()
 
 
-quant_HPV(outprefix,min_cov)        
+quant_HPV(outprefix,min_cov,min_mapq)        
 call('mv  '+outprefix+'_HPV_profile.txt '+output_location,shell=True)
 
 
